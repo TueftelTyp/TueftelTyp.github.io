@@ -1,0 +1,348 @@
+<!DOCTYPE html>
+<html lang="de"><head><meta charset="utf-8"><title>Flyvolution</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(#1c3350,#0a1420);color:#fff;font-family:"Segoe UI",system-ui,sans-serif;text-align:center}
+h1{margin:8px 0 0;letter-spacing:3px;font-size:26px;text-shadow:0 0 12px #5af}
+canvas{display:block;margin:8px auto;max-width:100%;border-radius:12px;box-shadow:0 0 30px rgba(80,160,255,.4)}
+button{font-family:inherit;cursor:pointer;border:0;border-radius:8px;color:#fff;background:#2d4a6e;padding:8px 14px;font-size:14px;transition:.15s}
+button:hover:not(:disabled){background:#3d6a9e}
+button:disabled{opacity:.4;cursor:not-allowed}
+.go{background:linear-gradient(#4c4,#2a2);font-size:20px;padding:10px 26px;font-weight:bold}
+.go:hover:not(:disabled){background:linear-gradient(#6e6,#3b3)}
+#ui{padding:4px;min-height:48px}
+#modal{display:none;position:fixed;inset:0;background:rgba(0,10,25,.85);overflow:auto;z-index:9}
+#box{background:#16263d;max-width:620px;margin:20px auto;padding:18px;border-radius:14px;border:2px solid #5af}
+.r{display:flex;align-items:center;gap:8px;padding:7px 4px;border-bottom:1px solid #26405f;text-align:left;font-size:14px}
+.r .ic{width:24px;text-align:center}
+.r .nm{width:78px;color:#9cf}
+.r .cu{width:130px;color:#8e8}
+.r .ar{color:#678}
+.r .nx{flex:1}
+.r .nx i{color:#fc6;font-style:normal;font-size:12px;margin-left:4px}
+.r button{min-width:92px;padding:6px 8px}
+.r button.can{background:#2a8a3a}
+.res{font-size:19px;color:#fd5;margin:2px 0 8px}
+.fl{font-size:13px;color:#9cf;margin:4px 0}
+</style></head><body>
+<h1>✈ FLYVOLUTION</h1>
+<div id="ui"></div>
+<canvas id="c" width="900" height="450"></canvas>
+<div id="modal"><div id="box"></div></div>
+<script>
+const PARTS={
+ "Rumpf":[{n:"Holz",p:0,c:"#c08a4e",hp:2},{n:"Alu",p:100,c:"#cfd4da",hp:3},{n:"Stahl",p:300,c:"#7f98b2",hp:4},{n:"Titan",p:700,c:"#8478c0",hp:6},{n:"Carbon",p:1500,c:"#3a3e46",hp:8}],
+ "Flügel":[{n:"Klein",p:0,lift:1,w:30},{n:"Groß",p:80,lift:1.25,w:45},{n:"Doppeldecker",p:300,lift:1.5,w:55},{n:"Delta",p:800,lift:1.8,w:65},{n:"Gleiter",p:1800,lift:2.2,w:80}],
+ "Triebwerk":[{n:"Propeller",p:0,speed:3},{n:"Turbo-Prop",p:150,speed:4.5},{n:"Doppelprop",p:450,speed:6},{n:"Düse",p:1000,speed:8},{n:"Raketentriebwerk",p:2500,speed:11}],
+ "Tank":[{n:"Klein",p:0,fuel:10},{n:"Mittel",p:120,fuel:16},{n:"Groß",p:300,fuel:24},{n:"Zusatztanks",p:800,fuel:34},{n:"Riesentank",p:1800,fuel:50}],
+ "Leitwerk":[{n:"Kein",p:0,stab:0},{n:"Kleines Heck",p:100,stab:0.2},{n:"T-Leitwerk",p:350,stab:0.4},{n:"Doppelleitwerk",p:900,stab:0.55},{n:"Aktives Leitwerk",p:2000,stab:0.7}],
+ "Magnet":[{n:"Keiner",p:0,mag:0},{n:"Schwach",p:150,mag:30},{n:"Mittel",p:500,mag:70},{n:"Stark",p:1200,mag:120},{n:"Super",p:2500,mag:200}],
+ "Schild":[{n:"Keins",p:0,sh:0},{n:"Blech",p:200,sh:1},{n:"Energie",p:600,sh:2},{n:"Doppelschild",p:1400,sh:4},{n:"Phasenschild",p:3000,sh:7}],
+ "Fracht":[{n:"Keine",p:0,mul:1},{n:"Postsack",p:250,mul:1.2},{n:"Kiste",p:700,mul:1.5},{n:"Container",p:1600,mul:1.9},{n:"Goldbarren",p:3500,mul:2.5}]
+};
+const EXT={
+ "Rumpf":["Graphen","Nano","Plasma","Quanten","Neutronium","Sternen"],
+ "Flügel":["Falke","Adler","Phantom","Komet","Nova","Aurora"],
+ "Triebwerk":["Plasma","Ionen","Fusions","Quanten","Antimaterie","Warp"],
+ "Tank":["Hochdruck","Kryo","Fusions","Nano","Quanten","Stern"],
+ "Leitwerk":["Gyro","Adaptiv","Neuro","Quanten","Prisma","Stern"],
+ "Magnet":["Ionen","Gravitations","Plasma","Quanten","Singularitäts","Stern"],
+ "Schild":["Prisma","Aegis","Nova","Quanten","Horizont","Stern"],
+ "Fracht":["Diamanten","Platin","Kristall","Quanten","Sternenstaub","Galaxie"]
+};
+const K=Object.keys(PARTS);
+const ICON={"Rumpf":"🛩","Flügel":"🪽","Triebwerk":"🔥","Tank":"⛽","Leitwerk":"🎯","Magnet":"🧲","Schild":"🛡","Fracht":"📦"};
+const UNIT={"Rumpf":" HP","Flügel":" Auftrieb","Triebwerk":" Tempo","Tank":" Sprit","Leitwerk":" % Stabilität","Magnet":" Reichweite","Schild":" HP","Fracht":" Verdienst"};
+function part(k,i){
+ const base=PARTS[k];if(i<base.length)return base[i];
+ const n=i-4,ex=EXT[k],r=Math.floor((n-1)/ex.length),
+  name=ex[(n-1)%ex.length]+(r>0?" Mk "+(r+1):""),
+  p=Math.round(base[4].p*(1+0.25*n)),o={n:name,p};
+ if(k=="Rumpf"){o.hp=8+2*n;o.c="hsl("+((i*53)%360)+",45%,48%)"}
+ else if(k=="Flügel"){o.lift=+(2.2+0.2*n).toFixed(2);o.w=Math.min(95,80+n*2)}
+ else if(k=="Triebwerk")o.speed=+(11+5*(1-Math.exp(-n/8))).toFixed(2);
+ else if(k=="Tank")o.fuel=50+10*n;
+ else if(k=="Leitwerk")o.stab=+(0.7+0.3*(1-Math.exp(-n/6))).toFixed(3);
+ else if(k=="Magnet")o.mag=200+40*n;
+ else if(k=="Schild")o.sh=7+2*n;
+ else if(k=="Fracht")o.mul=+(2.5+0.4*n).toFixed(2);
+ return o}
+const fmt=n=>Math.floor(n).toLocaleString("de-DE");
+const fresh=()=>{const o={},e={};K.forEach(k=>{o[k]=[0];e[k]=0});return{money:0,own:o,eq:e,best:0}};
+let S=JSON.parse(localStorage.getItem("sb4")||"null")||fresh();
+const maxIdx=k=>Math.max(...S.own[k]);
+K.forEach(k=>S.eq[k]=maxIdx(k));
+const save=()=>localStorage.setItem("sb4",JSON.stringify(S));
+const ui=document.getElementById("ui"),cv=document.getElementById("c"),ctx=cv.getContext("2d"),modal=document.getElementById("modal"),box=document.getElementById("box");
+let mode="hangar",G=null,T=0,shake=0,parts=[],muted=false,AC=null,lastRes="";
+const P=k=>part(k,S.eq[k]);
+const GROUND_Y=390;
+const WARN=[[650,"🎈 Achtung: Heißluftballons voraus!"],[1850,"⛈ Gewitterwolken voraus!"],[3350,"🚧 Engpässe voraus!"],[3850,"⚠ Dichter Hindernisverkehr voraus!"]];
+
+function refreshUI(){if(modal.style.display=="block"){const sc=modal.scrollTop;openShop();modal.scrollTop=sc}else if(mode=="hangar")hangar()}
+window.setMoney=n=>{S.money=Number(n)||0;save();refreshUI();return S.money};
+window.addMoney=n=>{S.money+=Number(n)||0;save();refreshUI();return S.money};
+window.getMoney=()=>S.money;
+console.log("Flyvolution Konsole: setMoney(1000), addMoney(500), getMoney()");
+
+function rnd(n){let t=(n*1831565813+12345)|0;t=Math.imul(t^t>>>15,t|1);t^=t+Math.imul(t^t>>>7,t|61);return((t^t>>>14)>>>0)/4294967296}
+const OB_SPACE=380;
+function pickKind(m,r){
+ if(m<800)return"mine";
+ if(m<2000)return r<.6?"mine":"balloon";
+ if(m<3500)return r<.4?"mine":(r<.75?"balloon":"cloud");
+ return r<.3?"mine":(r<.6?"balloon":(r<.8?"cloud":"gate"))}
+function build(x,sd,kind){
+ const m=x/10,o={x,kind,ph:rnd(sd*5+3)*6.283};
+ if(kind=="mine"){const h=60+rnd(sd*3+1)*60+Math.min(60,Math.max(0,(m-100)/25));o.w=30;o.h=h;o.y=rnd(sd*3+3)*(420-h)}
+ else if(kind=="balloon"){o.w=44;o.h=62;o.by=100+rnd(sd*3+3)*200;o.amp=Math.min(140,40+Math.max(0,(m-800)/30));o.col=Math.floor(rnd(sd*13+1)*4)}
+ else if(kind=="cloud"){o.w=120;o.h=70;o.y=40+rnd(sd*3+3)*300}
+ else{o.w=36;o.gc=120+rnd(sd*3+3)*200;o.gap=Math.max(110,170-(m-3500)/40)}
+ return o}
+function obs(i){const x=1000+i*OB_SPACE+(rnd(i*3+2)-.5)*120;return build(x,i,pickKind(x/10,rnd(i*7+11)))}
+function obs2(j){const x=1190+j*OB_SPACE+(rnd(j*3+902)-.5)*100,m=x/10;
+ if(m<4000)return null;
+ if(rnd(j*7+33)>Math.min(.85,(m-4000)/20000+.2))return null;
+ return build(x,j+100000,rnd(j*11+5)<.5?"mine":"balloon")}
+function obsList(off){const a=[],i0=Math.max(0,Math.floor((off-1000)/OB_SPACE)),i1=(off+1000)/OB_SPACE;
+ for(let i=i0;i<i1;i++){a.push(obs(i));const o2=obs2(i);if(o2)a.push(o2)}return a}
+function balloonY(o,wx){return Math.max(10,Math.min(350,o.by+o.amp*Math.sin(wx*0.0022+o.ph)))}
+function rects(o,wx){
+ if(o.kind=="balloon")return[{x:o.x,y:balloonY(o,wx),w:o.w,h:o.h}];
+ if(o.kind=="gate")return[{x:o.x,y:0,w:o.w,h:o.gc-o.gap/2},{x:o.x,y:o.gc+o.gap/2,w:o.w,h:420-(o.gc+o.gap/2)}];
+ return[{x:o.x,y:o.y,w:o.w,h:o.h}]}
+function coin(j){return{x:600+j*140,y:225+Math.sin(j*0.35)*150+(rnd(j*5+7)-.5)*40}}
+function level(){return K.reduce((s,k)=>s+maxIdx(k),0)}
+function price(k,i){return Math.round(part(k,i).p*(1+0.15*level())/10)*10}
+function stats(){
+ const lift=P("Flügel").lift,stab=P("Leitwerk").stab,speed=P("Triebwerk").speed;
+ return{hp:P("Rumpf").hp+P("Schild").sh,lift,liftCtl:lift<=2.2?lift:2.2+Math.sqrt(lift-2.2)*0.4,speed,fuel:P("Tank").fuel,stab,mag:P("Magnet").mag,mul:P("Fracht").mul,
+  stallRate:0.011*(1-0.9*stab)/Math.pow(lift,1.5),
+  ag:0.6+0.13*speed}}
+function val(k,p){return{"Rumpf":p.hp,"Flügel":p.lift,"Triebwerk":p.speed,"Tank":p.fuel,"Leitwerk":Math.round(p.stab*100),"Magnet":p.mag,"Schild":p.sh,"Fracht":p.mul}[k]}
+
+function sfx(f,d,type="square",v=0.06,slide=0){if(muted)return;try{AC=AC||new (window.AudioContext||window.webkitAudioContext)();const o=AC.createOscillator(),g=AC.createGain();o.type=type;o.frequency.setValueAtTime(f,AC.currentTime);if(slide)o.frequency.linearRampToValueAtTime(Math.max(20,f+slide),AC.currentTime+d);g.gain.setValueAtTime(v,AC.currentTime);g.gain.exponentialRampToValueAtTime(0.0001,AC.currentTime+d);o.connect(g);g.connect(AC.destination);o.start();o.stop(AC.currentTime+d)}catch(e){}}
+function spawn(x,y,n,col,spd=2,life=30){for(let i=0;i<n;i++)parts.push({x,y,vx:(Math.random()-.5)*spd*2,vy:(Math.random()-.5)*spd*2,l:life,m:life,c:col,s:2+Math.random()*3})}
+function dust(g){parts.push({x:40+Math.random()*20,y:GROUND_Y+28,vx:-2-Math.random()*2,vy:-Math.random()*1.2,l:22,m:22,c:"#b9946a",s:2+Math.random()*2})}
+
+function hangar(){mode="hangar";
+ ui.innerHTML=`<div style="font-size:20px">💰 ${fmt(S.money)} € &nbsp; 🏆 Rekord ${fmt(S.best)} m &nbsp; ⭐ Stufe ${level()}</div><button onclick="openShop()">🛒 Shop</button> <button class="go" onclick="start()">▶ Fliegen (Leertaste)</button> <button onclick="if(confirm('Alles zurücksetzen?')){S=fresh();save();hangar()}">Reset</button>`}
+
+function openShop(result){
+ if(result!==undefined)lastRes=result;
+ const s=stats(),st=1/s.stallRate/60;
+ let h=(lastRes?`<div class="res">${lastRes}</div>`:"")+`<h2 style="margin:2px 0">🛒 Shop &nbsp; 💰 ${fmt(S.money)} €</h2>
+ <div class="fl">⏱ Überziehen nach ${st>99?"∞":st.toFixed(1)+" s"} Dauerziehen &nbsp;·&nbsp; ⚡ Tempo ${s.speed} &nbsp;·&nbsp; ❤ ${s.hp} HP</div>
+ <div style="margin:10px 0 12px"><button class="go" onclick="startFromShop()">▶ Starten (Leertaste)</button> <button onclick="closeShop()">Schließen</button></div>`;
+ K.forEach(k=>{const ci=maxIdx(k),cur=part(k,ci),ni=ci+1,nx=part(k,ni);
+  const pr=price(k,ni),can=S.money>=pr,d=+(val(k,nx)-val(k,cur)).toFixed(2);
+  h+=`<div class="r"><span class="ic">${ICON[k]}</span><span class="nm">${k}</span><span class="cu">${cur.n}</span><span class="ar">➜</span><span class="nx">${nx.n}<i>+${d}${UNIT[k]}</i></span><button class="${can?"can":""}" ${can?"":"disabled"} onclick="buy('${k}',${ni})">${fmt(pr)} €</button></div>`});
+ box.innerHTML=h;modal.style.display="block"}
+function closeShop(){modal.style.display="none";hangar()}
+function startFromShop(){modal.style.display="none";start()}
+function buy(k,i){if(i!==maxIdx(k)+1)return;const pr=price(k,i);if(S.money<pr)return;S.money-=pr;S.own[k].push(i);S.eq[k]=i;sfx(660,.15,"triangle",.1,400);save();refreshUI()}
+
+function start(){const s=stats();mode="fly";parts=[];
+ G={y:GROUND_Y,vy:0,wx:0,dist:0,fuel:s.fuel,hp:s.hp,s,earn:0,t:0,stall:0,stalled:false,inv:0,safe:0,got:new Set(),ang:0,phase:"takeoff",lt:0,touched:false,td:0,ct:0,hit:0,warned:[],warn:null,dl:0};
+ ui.innerHTML="<b>↑ / W</b> hoch &nbsp; <b>↓ / S</b> runter &nbsp; – nicht dauerhaft hochdrücken (Überziehen)! &nbsp; <b>M</b> Ton an/aus";sfx(180,.8,"sawtooth",.05,300)}
+const keys={};
+onkeydown=e=>{const k=e.key.toLowerCase();keys[k]=1;
+ if(e.key.startsWith("Arrow")||e.code=="Space")e.preventDefault();
+ if(e.code=="Space"&&!e.repeat&&mode=="hangar"){if(document.activeElement)document.activeElement.blur();modal.style.display="none";start();return}
+ if(k=="m"&&modal.style.display!="block")muted=!muted};
+onkeyup=e=>{keys[e.key.toLowerCase()]=0};
+
+function rr(x,y,w,h,r){ctx.beginPath();ctx.roundRect(x,y,w,h,r)}
+function circ(x,y,r,c){ctx.fillStyle=c;ctx.beginPath();ctx.arc(x,y,r,0,7);ctx.fill()}
+const OL="#1b2536";
+function fs(fill,path){ctx.fillStyle=fill;if(path)ctx.fill(path);else ctx.fill();ctx.lineWidth=1.8;ctx.lineJoin="round";ctx.strokeStyle=OL;if(path)ctx.stroke(path);else ctx.stroke()}
+function plane(x,y,ang,hang){
+ const b=P("Rumpf"),en=S.eq["Triebwerk"],t=S.eq["Leitwerk"],tv=Math.min(t,4),sh=S.eq["Schild"],shv=Math.min(sh,8),m=S.eq["Magnet"],f=S.eq["Fracht"],fv=Math.min(f,6),wt=S.eq["Flügel"],ww=P("Flügel").w;
+ ctx.save();ctx.translate(x+35,y+8);ctx.rotate(ang);ctx.translate(-35,-8);
+ if(sh>0&&hang){const g=ctx.createRadialGradient(35,8,12,35,8,64);g.addColorStop(0,"rgba(80,200,255,0)");g.addColorStop(1,`rgba(80,200,255,${0.2+shv*0.05})`);ctx.fillStyle=g;ctx.beginPath();ctx.ellipse(35,8,70,36,0,0,7);ctx.fill();ctx.strokeStyle=`rgba(150,230,255,${0.45+Math.sin(T*.1)*.15})`;ctx.lineWidth=1.5;ctx.stroke()}
+ ctx.strokeStyle=OL;ctx.lineWidth=2.4;ctx.lineCap="round";ctx.beginPath();ctx.moveTo(50,16);ctx.lineTo(52,23);ctx.moveTo(8,14);ctx.lineTo(6,21);ctx.stroke();
+ circ(52,25,4.6,OL);circ(52,25,2,"#ccd");circ(6,22,3.3,OL);circ(6,22,1.3,"#ccd");
+ const fh=13+tv*3.5;
+ if(tv>=3){ctx.beginPath();ctx.moveTo(22,5);ctx.lineTo(13,-fh+4);ctx.lineTo(3,-fh+4);ctx.lineTo(4,8);ctx.closePath();fs("#9c2b2b")}
+ ctx.beginPath();ctx.moveTo(20,5);ctx.lineTo(7,-fh);ctx.lineTo(-8,-fh);ctx.lineTo(-6,8);ctx.closePath();fs("#e04444");
+ if(tv>=1){if(tv>=2){rr(-15,-fh-3,26,4,2);fs("#9aa5b4")}else{ctx.beginPath();ctx.moveTo(12,8);ctx.lineTo(-8,7);ctx.lineTo(-17,14);ctx.lineTo(2,14);ctx.closePath();fs("#9aa5b4")}}
+ if(tv==4){ctx.fillStyle="#6cf";ctx.fillRect(-5,-fh+2,3,9)}
+ if(f>0){rr(16,17,10+fv*4,6+fv*.8,2);fs(f<=4?["","#b5703a","#d9a441","#3b9ad9","#ffd21f"][f]:"hsl("+((f*53)%360)+",70%,55%)");ctx.fillStyle="rgba(255,255,255,.4)";ctx.fillRect(18,18.5,5+fv*4,1.4)}
+ const body=new Path2D();body.moveTo(-10,5);body.bezierCurveTo(4,-2,40,-4,62,0);body.bezierCurveTo(74,2,80,6,80,9);body.bezierCurveTo(80,13,72,18,60,18.5);body.bezierCurveTo(36,19,8,15,-10,8);body.closePath();
+ ctx.fillStyle=b.c;ctx.fill(body);
+ const gr=ctx.createLinearGradient(0,-3,0,19);gr.addColorStop(0,"rgba(255,255,255,.7)");gr.addColorStop(.35,"rgba(255,255,255,0)");gr.addColorStop(1,"rgba(0,0,0,.4)");ctx.fillStyle=gr;ctx.fill(body);
+ ctx.save();ctx.clip(body);ctx.fillStyle="#e24";ctx.fillRect(-12,9.5,100,2.6);ctx.fillStyle="rgba(255,255,255,.7)";ctx.fillRect(-12,12.2,100,.9);ctx.restore();
+ ctx.lineWidth=2;ctx.strokeStyle=OL;ctx.stroke(body);
+ const sw=wt>=3?.85:.55,wc=wt<=4?["#6d7f94","#7d93ad","#c0903c","#d04040","#5db0e0"][wt]:"hsl("+((wt*47)%360)+",55%,52%)";
+ if(wt==2){rr(22,-8,ww*.9,5,2.5);fs(wc);ctx.strokeStyle=OL;ctx.lineWidth=1.6;ctx.beginPath();ctx.moveTo(32,-3);ctx.lineTo(34,10);ctx.moveTo(22+ww*.9-9,-3);ctx.lineTo(22+ww*.9-13,10);ctx.stroke()}
+ if(en==2){rr(24,16,18,7,3.5);fs("#556");circ(43,19.5,2.2,"#cde")}
+ const wy=19+ww*.1,wp=new Path2D();wp.moveTo(56,10);wp.lineTo(40,10);wp.lineTo(40-ww*sw,wy);wp.quadraticCurveTo(40-ww*sw+6,wy+3,40-ww*sw+14,wy);wp.closePath();
+ ctx.fillStyle=wc;ctx.fill(wp);const wg=ctx.createLinearGradient(0,10,0,wy);wg.addColorStop(0,"rgba(255,255,255,.55)");wg.addColorStop(1,"rgba(0,0,0,.35)");ctx.fillStyle=wg;ctx.fill(wp);ctx.lineWidth=1.8;ctx.strokeStyle=OL;ctx.stroke(wp);
+ if(wt>=3){ctx.fillStyle="rgba(255,255,255,.7)";ctx.beginPath();ctx.moveTo(50,10.8);ctx.lineTo(40-ww*sw+11,wy-.8);ctx.lineTo(40-ww*sw+14,wy-.8);ctx.lineTo(54,10.8);ctx.fill()}
+ const cg=ctx.createLinearGradient(0,-5,0,5);cg.addColorStop(0,"#f0fbff");cg.addColorStop(1,"#4c97c8");
+ ctx.beginPath();ctx.moveTo(36,3);ctx.bezierCurveTo(40,-8,54,-8,60,2);ctx.closePath();fs(cg);ctx.fillStyle="rgba(255,255,255,.85)";ctx.beginPath();ctx.moveTo(43,-1);ctx.lineTo(50,-4);ctx.lineTo(51.5,-2.5);ctx.lineTo(44,.5);ctx.fill();
+ if(m>0){ctx.strokeStyle="#e33";ctx.lineWidth=3.4;ctx.beginPath();ctx.arc(24,-1,6,Math.PI,0);ctx.stroke();ctx.fillStyle="#ddd";ctx.fillRect(16.5,-2,3.8,3.8);ctx.fillRect(27.8,-2,3.8,3.8);if(G&&hang){ctx.strokeStyle=`rgba(255,80,80,${.5-(T%24)/60})`;ctx.lineWidth=1;ctx.beginPath();ctx.arc(24,-1,8+(T%24)/2,Math.PI,0);ctx.stroke()}}
+ if(en<=2){
+  if(en>=1){rr(70,3,9,13,4);fs("#a0a9b4")}
+  ctx.beginPath();ctx.ellipse(80,9.5,4.2,3.8,0,0,7);fs("#e04444");
+  const bl=en==0?2:en==1?3:4,ph=hang?T*.9:T*.12;
+  if(hang){ctx.fillStyle="rgba(210,225,240,.3)";ctx.beginPath();ctx.ellipse(82,9.5,2.5,11+en,0,0,7);ctx.fill()}
+  ctx.strokeStyle="rgba(25,25,30,.9)";ctx.lineWidth=2.8;ctx.lineCap="butt";for(let i=0;i<bl;i++){const sv=Math.sin(ph+i*Math.PI/bl)*(11+en);ctx.beginPath();ctx.moveTo(82,9.5-sv);ctx.lineTo(82,9.5+sv);ctx.stroke()}
+ }else{
+  ctx.beginPath();ctx.moveTo(76,6);ctx.lineTo(88,9.5);ctx.lineTo(76,13);ctx.closePath();fs("#e04444");
+  ctx.beginPath();ctx.moveTo(-6,4);ctx.lineTo(-15,2);ctx.lineTo(-15,15);ctx.lineTo(-6,13);ctx.closePath();fs("#454b54");ctx.fillStyle="#222";ctx.fillRect(-10,4,2,9);
+  if(hang){const L=16+(Math.min(en,7)-3)*16+Math.random()*8,fg=ctx.createLinearGradient(-15,0,-15-L,0);fg.addColorStop(0,"#fff");fg.addColorStop(.3,en>=4?"#5cf":"#fb3");fg.addColorStop(1,"rgba(255,80,0,0)");ctx.fillStyle=fg;ctx.beginPath();ctx.moveTo(-15,4.5);ctx.lineTo(-15-L,8.5);ctx.lineTo(-15,12.5);ctx.fill()}
+ }
+ ctx.restore()}
+
+function bg(off){
+ const g=ctx.createLinearGradient(0,0,0,450);g.addColorStop(0,"#2a6fc4");g.addColorStop(.7,"#8fd0ff");g.addColorStop(1,"#d8f1ff");ctx.fillStyle=g;ctx.fillRect(0,0,900,450);
+ circ(760,80,60,"rgba(255,255,200,.25)");circ(760,80,36,"#fff8c0");
+ ctx.fillStyle="rgba(255,255,255,.85)";
+ for(let i=Math.floor(off*.2/260)-1;i<Math.floor(off*.2/260)+5;i++){const x=i*260+rnd(i)*100-off*.2,y=30+rnd(i+50)*150,s=24+rnd(i+90)*26;ctx.beginPath();ctx.arc(x,y,s,0,7);ctx.arc(x+s*.9,y+4,s*.8,0,7);ctx.arc(x-s*.9,y+6,s*.7,0,7);ctx.arc(x+s*.3,y-s*.4,s*.7,0,7);ctx.fill()}
+ [["#7fa3c8",.08,0],["#5f8a6e",.18,2],["#3f6e4a",.35,4]].forEach(([c,f,l])=>{ctx.fillStyle=c;ctx.beginPath();ctx.moveTo(0,450);for(let x=0;x<=900;x+=10){const X=x+off*f;ctx.lineTo(x,400-(l+1)*14-(40+l*8)*(0.5+0.5*Math.sin(X*.006+l*2))-22*Math.sin(X*.017+l))}ctx.lineTo(900,450);ctx.fill()});
+ ctx.fillStyle="#4a8f3a";ctx.fillRect(0,420,900,30);ctx.fillStyle="#3d7a30";for(let x=-(off%60);x<900;x+=60)ctx.fillRect(x,420,30,30);ctx.fillStyle="#2f5f26";ctx.fillRect(0,420,900,3)}
+
+function mine(x,y,w,h){const g=ctx.createLinearGradient(x,0,x+w,0);g.addColorStop(0,"#556");g.addColorStop(.5,"#99a");g.addColorStop(1,"#445");ctx.fillStyle=g;rr(x,y,w,h,8);ctx.fill();
+ ctx.fillStyle="#d33";for(let k=y+10;k<y+h-6;k+=22)ctx.fillRect(x,k,w,5);
+ const on=Math.sin(T*.2+y)>0;circ(x+w/2,y-4,5,on?"#f55":"#833");circ(x+w/2,y+h+4,5,on?"#f55":"#833");ctx.strokeStyle="#223";ctx.lineWidth=2;rr(x,y,w,h,8);ctx.stroke()}
+function pillar(x,y,w,h){const g=ctx.createLinearGradient(x,0,x+w,0);g.addColorStop(0,"#556");g.addColorStop(.5,"#9aa");g.addColorStop(1,"#445");ctx.fillStyle=g;ctx.fillRect(x,y,w,h);
+ ctx.fillStyle="#d33";for(let k=y+8;k<y+h-4;k+=22)ctx.fillRect(x,k,w,5);ctx.strokeStyle="#223";ctx.lineWidth=2;ctx.strokeRect(x,y,w,h)}
+function balloon(x,y,w,h,col){const c=[["#e44","#fc3"],["#39c","#fff"],["#4b4","#fd3"],["#a4c","#fa5"]][col];
+ ctx.strokeStyle="#432";ctx.lineWidth=1.5;ctx.beginPath();ctx.moveTo(x+w*.22,y+40);ctx.lineTo(x+w*.38,y+50);ctx.moveTo(x+w*.78,y+40);ctx.lineTo(x+w*.62,y+50);ctx.stroke();
+ rr(x+w*.33,y+50,w*.34,12,2);ctx.fillStyle="#a76";ctx.fill();ctx.stroke();
+ ctx.beginPath();ctx.ellipse(x+w/2,y+25,22,26,0,0,7);ctx.fillStyle=c[0];ctx.fill();
+ ctx.beginPath();ctx.ellipse(x+w/2,y+25,9,26,0,0,7);ctx.fillStyle=c[1];ctx.fill();
+ ctx.beginPath();ctx.ellipse(x+w/2,y+25,22,26,0,0,7);ctx.strokeStyle="#321";ctx.lineWidth=2;ctx.stroke();
+ ctx.fillStyle="rgba(255,255,255,.35)";ctx.beginPath();ctx.ellipse(x+w/2-9,y+15,4,9,-.3,0,7);ctx.fill()}
+function stormcloud(x,y,w,h,ph,wx){
+ ctx.fillStyle="#4b5567";[[25,42,26],[55,30,32],[90,40,28],[60,50,26],[38,52,22],[80,54,22]].forEach(([dx,dy,r])=>{ctx.beginPath();ctx.arc(x+dx,y+dy,r,0,7);ctx.fill()});
+ ctx.fillStyle="rgba(255,255,255,.15)";ctx.beginPath();ctx.arc(x+55,y+20,18,0,7);ctx.fill();
+ if(Math.sin(wx*0.01+ph)>0.8){ctx.fillStyle="#ffe94a";ctx.beginPath();ctx.moveTo(x+58,y+45);ctx.lineTo(x+48,y+58);ctx.lineTo(x+56,y+58);ctx.lineTo(x+50,y+h);ctx.lineTo(x+70,y+54);ctx.lineTo(x+61,y+54);ctx.lineTo(x+68,y+45);ctx.closePath();ctx.fill()}}
+function drawObs(o,off,wx){
+ const rs=rects(o,wx);
+ if(o.kind=="mine")mine(rs[0].x-off,rs[0].y,rs[0].w,rs[0].h);
+ else if(o.kind=="balloon")balloon(rs[0].x-off,rs[0].y,rs[0].w,rs[0].h,o.col);
+ else if(o.kind=="cloud")stormcloud(rs[0].x-off,rs[0].y,rs[0].w,rs[0].h,o.ph,wx);
+ else rs.forEach(r=>pillar(r.x-off,r.y,r.w,r.h))}
+function goldcoin(x,y){const sx=Math.abs(Math.cos(T*.08+x*.02))*7+1;ctx.fillStyle="#fc2";ctx.beginPath();ctx.ellipse(x,y,sx,9,0,0,7);ctx.fill();ctx.strokeStyle="#c80";ctx.lineWidth=2;ctx.stroke();ctx.fillStyle="rgba(255,255,255,.55)";ctx.beginPath();ctx.ellipse(x-sx*.3,y-3,sx*.25,3,0,0,7);ctx.fill()}
+function bar(x,y,w,v,col,label){ctx.fillStyle="rgba(0,0,0,.5)";rr(x,y,w,12,6);ctx.fill();ctx.fillStyle=col;if(v>0){rr(x,y,Math.max(8,w*Math.min(1,v)),12,6);ctx.fill()}ctx.fillStyle="#fff";ctx.font="11px sans-serif";ctx.textAlign="left";ctx.fillText(label,x+w+6,y+10)}
+
+function render(){
+ const fly=mode=="fly"&&G,off=fly?G.wx-100:T*1.5;
+ ctx.save();if(shake>0){ctx.translate((Math.random()-.5)*shake,(Math.random()-.5)*shake);shake*=.88;if(shake<.3)shake=0}
+ bg(off);
+ if(!fly){const bob=Math.sin(T*.04)*6;ctx.save();ctx.translate(450,225);ctx.scale(2.4,2.4);ctx.translate(-35,-8+bob);plane(0,0,Math.sin(T*.03)*.05,true);ctx.restore();
+  ctx.fillStyle="#fff";ctx.font="bold 18px sans-serif";ctx.textAlign="center";ctx.fillText("Dein Flugzeug – bau es im Shop aus!",450,60)}
+ else{const g=G;
+  ctx.globalAlpha=g.phase=="land"?Math.max(0,1-g.lt/30):1;
+  if(ctx.globalAlpha>0)obsList(off).forEach(o=>drawObs(o,off,g.wx));
+  ctx.globalAlpha=1;
+  for(let j=Math.max(0,Math.floor((off-600)/140));j<(off+1000-600)/140;j++){if(g.got.has(j))continue;const c=coin(j);goldcoin(c.x-off,c.y)}
+  const burnt=g.phase=="crash"&&g.hit;
+  if(burnt)ctx.filter="brightness(0.4)";
+  ctx.globalAlpha=g.inv%8<4?1:0.35;plane(100,g.y,g.ang,g.phase=="fly"||g.phase=="takeoff");ctx.globalAlpha=1;
+  ctx.filter="none";
+  if(burnt){const k=g.ct-g.hit;if(k<28){const a=1-k/28;circ(135,GROUND_Y+6,26+k*3.2,`rgba(255,${Math.max(60,190-k*6)},40,${a*.75})`);circ(135,GROUND_Y+6,12+k*1.6,`rgba(255,250,200,${a})`)}}}
+ parts.forEach(p=>{ctx.globalAlpha=Math.max(0,p.l/p.m);circ(p.x,p.y,p.s*((p.c=="#ccc"||p.c=="#444")?(2-p.l/p.m):1),p.c)});ctx.globalAlpha=1;
+ ctx.restore();
+ if(fly){const g=G,dmg=1+Math.floor(g.dist/5000);ctx.fillStyle="rgba(0,20,40,.55)";rr(8,8,380,92,10);ctx.fill();ctx.fillStyle="#fff";ctx.font="bold 15px sans-serif";ctx.textAlign="left";
+  ctx.fillText(`📏 ${fmt(g.dist)} m   💰 ${fmt(g.earn)} €   🏆 ${fmt(S.best)} m`,18,28);
+  bar(18,36,130,g.fuel/g.s.fuel,g.fuel/g.s.fuel<0.2?"#f44":"#4c4","Sprit");
+  bar(18,54,130,g.stall,g.stalled?"#f33":"#fa0","Überziehen");
+  bar(18,72,130,Math.max(0,g.hp)/g.s.hp,"#e55",`Rumpf ${Math.max(0,g.hp)}/${g.s.hp}`+(dmg>1?`  ☠ Schaden ×${dmg}`:""));
+  ctx.textAlign="center";ctx.font="bold 24px sans-serif";
+  if(g.phase=="takeoff"){ctx.fillStyle="#fff";ctx.fillText("🛫 Start – Autopilot",450,60)}
+  else if(g.phase=="land"){ctx.fillStyle="#fd5";ctx.fillText("🛬 Notlandung – Autopilot",450,60)}
+  else if(g.phase=="crash"){ctx.fillStyle="#f33";ctx.font="bold 30px sans-serif";ctx.fillText("💥 ABSTURZ!",450,60)}
+  else if(g.stalled){ctx.fillStyle="#f33";ctx.font="bold 28px sans-serif";ctx.fillText("⚠ ÜBERZOGEN ⚠",450,60)}
+  if(g.phase=="fly"&&g.fuel/g.s.fuel<0.2&&T%40<25){ctx.fillStyle="#f55";ctx.font="bold 20px sans-serif";ctx.fillText("Sprit niedrig!",450,90)}
+  if(g.warn&&g.warn.t>0){ctx.fillStyle=`rgba(255,215,0,${Math.min(1,g.warn.t/30)})`;ctx.font="bold 24px sans-serif";ctx.textAlign="center";ctx.fillText(g.warn.txt,450,130)}}
+}
+
+function end(why,ok,quiet){const g=G,rec=g.dist>S.best;S.money+=g.earn;if(rec)S.best=g.dist;save();
+ if(!quiet){if(ok){sfx(660,.3,"triangle",.1,300)}else{spawn(135,g.y+8,30,"#f90",4,40);sfx(200,.5,"sawtooth",.1,-150)}}
+ mode="hangar";G=null;hangar();openShop(why+" +"+fmt(g.earn)+" € ("+fmt(g.dist)+" m)"+(rec?" 🏆 Neuer Rekord!":""))}
+
+function collect(g,s){const off=g.wx-100;
+ for(let j=Math.max(0,Math.floor((off-600)/140));j<(off+1000-600)/140;j++){if(g.got.has(j))continue;const c=coin(j);
+  if(Math.hypot(c.x-off-135,c.y-g.y-8)<30+s.mag){g.got.add(j);g.earn+=10*s.mul;spawn(c.x-off,c.y,8,"#fc2",2.5,20);sfx(880,.09,"square",.05,300)}}}
+
+function takeoff(g,s,drain){
+ const t=g.t,r=Math.min(1,t/40),sp=s.speed*r;
+ g.wx+=sp;g.dist+=sp*0.1;g.earn+=sp*0.02*s.mul;g.fuel-=drain;
+ let u=0;
+ if(t<45){g.y=GROUND_Y;g.ang=0;if(t%3==0)dust(g)}
+ else{u=Math.min(1,(t-45)/60);const e=u*u*(3-2*u);g.y=GROUND_Y-(GROUND_Y-200)*e;g.ang=-0.3*Math.sin(u*Math.PI)}
+ if(t==45)sfx(400,.4,"triangle",.05,300);
+ collect(g,s);
+ if(t>=105){g.phase="fly";g.y=200;g.vy=0;g.ang=0;g.safe=40}}
+
+function beginLanding(g){g.phase="land";g.lt=0;g.touched=false;g.stall=0;g.stalled=false;g.fuel=0;sfx(260,.6,"sawtooth",.06,-180)}
+
+function landing(g,s){
+ g.lt++;
+ if(!g.touched){
+  g.vy=Math.min(3.2,(GROUND_Y-g.y)*0.04+0.8);g.y+=g.vy;
+  if(g.y>=GROUND_Y-2){g.y=GROUND_Y;g.touched=true;g.td=g.lt;sfx(150,.25,"triangle",.1,-60);for(let i=0;i<8;i++)dust(g)}}
+ const sf=g.touched?Math.max(0,0.7*(1-(g.lt-g.td)/70)):0.7;
+ const tgt=g.touched?0:(g.y<330?0.1:-0.1);g.ang+=(tgt-g.ang)*.1;
+ g.wx+=s.speed*sf;g.dist+=s.speed*sf*0.1;g.earn+=s.speed*sf*0.02*s.mul;
+ if(g.touched&&sf>0.1&&g.lt%3==0)dust(g);
+ collect(g,s);
+ if(g.touched&&sf<=0.01)end("⛽ Tank leer – sicher gelandet!",true)}
+
+function beginCrash(g,why){g.phase="crash";g.ct=0;g.hit=0;g.cwhy=why;g.spin=0.03+Math.random()*0.02;g.cvy=Math.max(g.vy,1.5);g.csf=0.9;g.stall=0;g.stalled=false;shake=10;sfx(320,.9,"sawtooth",.08,-260)}
+
+function crash(g,s){
+ g.ct++;
+ if(!g.hit){
+  g.cvy+=0.22;g.y+=g.cvy;g.ang+=g.spin;g.spin+=0.0015;
+  g.wx+=s.speed*g.csf;g.csf=Math.max(0.5,g.csf-0.003);
+  parts.push({x:95+Math.random()*10,y:g.y+8,vx:-1-Math.random()*2,vy:-0.3-Math.random(),l:35,m:35,c:"#444",s:3});
+  if(g.ct%2==0)parts.push({x:95+Math.random()*10,y:g.y+8,vx:-1-Math.random()*2,vy:-0.2,l:18,m:18,c:"#f80",s:3});
+  if(g.y>=GROUND_Y){
+   g.y=GROUND_Y;g.hit=g.ct;g.ang=0.25;shake=28;
+   spawn(135,GROUND_Y+8,40,"#f90",5,45);spawn(135,GROUND_Y+8,25,"#ff0",4,30);spawn(135,GROUND_Y+8,25,"#444",3,60);
+   sfx(90,.9,"sawtooth",.15,-60);sfx(520,.15,"square",.1,-400)}
+ }else{
+  const k=g.ct-g.hit,sf=Math.max(0,0.5*(1-k/40));g.wx+=s.speed*sf;
+  if(k%3==0)parts.push({x:100+Math.random()*50,y:GROUND_Y+4,vx:-0.5-Math.random(),vy:-0.6-Math.random()*1.2,l:45,m:45,c:"#444",s:3});
+  if(k%5==0)parts.push({x:100+Math.random()*40,y:GROUND_Y+6,vx:-0.3,vy:-0.8,l:20,m:20,c:"#f80",s:3});
+  if(k>110)end(g.cwhy,false,true)}}
+
+function update(){const g=G,s=g.s,ag=s.ag;g.t++;if(g.inv>0)g.inv--;if(g.safe>0)g.safe--;if(g.warn)g.warn.t--;
+ const drain=0.006*(1+s.speed*0.08);
+ if(g.phase=="takeoff")return takeoff(g,s,drain);
+ if(g.phase=="land")return landing(g,s);
+ if(g.phase=="crash")return crash(g,s);
+ WARN.forEach(([d,tx],k)=>{if(g.dist>=d&&!g.warned[k]){g.warned[k]=1;g.warn={t:200,txt:tx};sfx(500,.2,"square",.06)}});
+ const lvl=Math.floor(g.dist/5000);
+ if(lvl>g.dl){g.dl=lvl;g.warn={t:220,txt:"☠ Treffer richten jetzt mehr Schaden an!"};sfx(300,.3,"sawtooth",.07,-100)}
+ const dmg=1+lvl;
+ const up=keys.arrowup||keys.w,down=keys.arrowdown||keys.s;
+ const air=Math.max(0.15,0.25+0.75*(g.y/420));
+ if(up){g.stall+=s.stallRate;g.fuel-=drain*0.6;if(!g.stalled)g.vy-=0.2*ag*s.liftCtl*air*(1-g.stall*0.4)}
+ else{g.stall-=0.008*(1+2*s.stab);if(down)g.vy+=0.22*ag}
+ if(g.stall>=1){if(!g.stalled)sfx(120,.3,"sawtooth",.08);g.stalled=true;g.stall=1}
+ if(g.stall<0)g.stall=0;
+ if(g.stalled&&g.stall<0.45)g.stalled=false;
+ g.vy+=0.12*ag;g.vy*=0.97;g.vy=Math.max(-4*ag,Math.min(7*ag,g.vy));g.y+=g.vy;g.ang+=(Math.atan2(g.vy,s.speed*2.5)-g.ang)*.15;
+ g.wx+=s.speed;g.dist+=s.speed*0.1;g.earn+=s.speed*0.02*s.mul;g.fuel-=drain;
+ if(g.t%2==0)parts.push({x:88,y:g.y+9,vx:-s.speed*.5,vy:(Math.random()-.5)*.6,l:25,m:25,c:"#ccc",s:2});
+ const off=g.wx-100;
+ collect(g,s);
+ if(g.inv==0&&g.safe<=0){
+  outer:for(const o of obsList(off)){
+   for(const r of rects(o,g.wx)){const rx=r.x-off;
+    if(170>rx&&100<rx+r.w&&g.y+16>r.y&&g.y<r.y+r.h){g.hp-=dmg;g.inv=60;shake=14;spawn(135,g.y+8,18,"#fa3",3.5,25);sfx(140,.25,"sawtooth",.1,-60);break outer}}}}
+ if(g.y<0){g.y=0;g.vy=0}
+ if(g.hp<=0)return beginCrash(g,"💥 Rumpf zerstört – Absturz!");
+ if(g.y>=GROUND_Y-4)return beginCrash(g,"💥 Bodenberührung – Absturz!");
+ if(g.fuel<=0)beginLanding(g)}
+
+function frame(){T++;if(mode=="fly"&&G)update();
+ parts.forEach(p=>{p.x+=p.vx;p.y+=p.vy;p.l--});parts=parts.filter(p=>p.l>0);
+ render();requestAnimationFrame(frame)}
+hangar();openShop("");frame();
+</script></body></html>
